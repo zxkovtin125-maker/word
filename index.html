@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>낱말 나침반</title>
+<style>
+:root{--bg:#e8f0ef;--fg:#12353b;--line:#b9cfce;--hot:#d9365e;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0d2227;--fg:#e2f0ee;--line:#2b4a50;--hot:#ff7392;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;line-height:1.6}
+main{max-width:36rem;margin:auto;padding:2rem 1rem}
+input,button{font:inherit;padding:.6rem .9rem;border:2px solid var(--fg);border-radius:.4rem;background:var(--bg);color:var(--fg)}
+form{display:flex;gap:.5rem}
+input{flex:1;min-width:0}
+ol{list-style:none;padding:0}
+li{display:grid;grid-template-columns:2rem 5rem 1fr 3.2rem 4rem;gap:.5rem;align-items:center;padding:.5rem 0;border-bottom:1px solid var(--line)}
+li i{height:12px;border-radius:6px;background:var(--line);overflow:hidden}
+li u{display:block;height:100%;background:var(--hot)}
+li b,li small{text-align:right}
+</style>
+</head>
+<body>
+<main>
+<h1>🧭 낱말 나침반</h1>
+<p>숨은 낱말을 찾아보세요. 점수와 가까운 순위를 알려드려요.</p>
+<form id="f"><input id="in" placeholder="낱말 입력" autocomplete="off" aria-label="추측할 낱말"><button>추측</button></form>
+<p id="msg" role="status">낱말 데이터를 불러오는 중…</p>
+<ol id="list"></ol>
+<button id="give">정답 보기</button> <button id="next">새 낱말</button>
+<p><small>낱말 벡터: fastText (CC BY-SA 3.0)</small></p>
+</main>
+<script>
+const ANSWERS="바다 학교 여행 음악 겨울 병원 시간 커피 지도 편지 시장 거울 우산 도서관 기차 사진 달력 정원 약속 냄새 그림자 운동 김치 생일 구름 열쇠 극장 이웃 추억 농부 시계 등대 소설 화산 안경 씨앗 다리 선물 월급 날개 모래".split(" ");
+const D=300,$=id=>document.getElementById(id),say=t=>$("msg").textContent=t;
+let words,vec,index,norm,answer,ranks,guesses=[],done=true;
+const dot=(a,b)=>{let s=0;for(let k=0;k<D;k++)s+=vec[a*D+k]*vec[b*D+k];return s};
+const sim=(a,b)=>dot(a,b)/(norm[a]*norm[b]);
+function start(){
+  if(!words)return;
+  const pool=ANSWERS.filter(w=>index.has(w)&&index.get(w)!==answer);
+  answer=index.get(pool[Math.floor(Math.random()*pool.length)]);
+  const order=words.map((_,i)=>[i,sim(answer,i)]).sort((a,b)=>b[1]-a[1]);
+  ranks=new Map(order.map(([i],r)=>[i,r]));
+  guesses=[];done=false;draw();say("낱말을 입력해 보세요.");
+}
+function draw(){
+  $("list").textContent="";
+  [...guesses].sort((a,b)=>a.rank-b.rank).forEach(g=>{
+    const li=document.createElement("li");
+    const rank=g.rank===0?"정답":g.rank<=1000?g.rank+"위":"1000위 밖";
+    li.innerHTML=`<span>${g.order}</span><span>${g.word}</span><i><u style="width:${g.score}%"></u></i><b>${g.score}%</b><small>${rank}</small>`;
+    $("list").append(li);
+  });
+}
+$("f").onsubmit=e=>{
+  e.preventDefault();
+  const w=$("in").value.trim();
+  if(!w||done)return;
+  if(!index.has(w))return say("목록에 없는 낱말입니다.");
+  if(guesses.some(g=>g.word===w))return say("이미 입력한 낱말입니다.");
+  const i=index.get(w),rank=ranks.get(i);
+  const score=i===answer?100:Math.max(0,Math.min(99,Math.round(sim(answer,i)*100)));
+  guesses.push({word:w,score,rank,order:guesses.length+1});
+  done=i===answer;
+  say(done?`정답! ${guesses.length}번 만에 찾았어요.`:`${w}: ${score}%`);
+  $("in").value="";draw();
+};
+$("give").onclick=()=>{if(!words)return;done=true;say(`정답은 “${words[answer]}”입니다.`)};
+$("next").onclick=start;
+(async()=>{
+  try{
+    const [a,b]=await Promise.all([fetch("words.json"),fetch("vectors.bin")]);
+    if(!a.ok||!b.ok)throw 0;
+    const list=await a.json();
+    vec=new Int8Array(await b.arrayBuffer());
+    words=list;
+    index=new Map(words.map((w,i)=>[w,i]));
+    norm=words.map((_,i)=>Math.sqrt(dot(i,i))||1);
+    start();
+  }catch(e){say("words.json과 vectors.bin을 이 파일과 같은 위치에 올려 주세요.")}
+})();
+</script>
+</body>
+</html>
